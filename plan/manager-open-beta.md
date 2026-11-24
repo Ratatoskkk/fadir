@@ -1958,3 +1958,24 @@ pixels) for a left, right-edge, too-wide and narrow band: clear of it each time.
 only, no restart: installed checksums match the build for all 12 files; rollback bundle
 `/opt/fadir/frontend/dist.previous.measure-outside-20261120`. Loopback and public health and
 the new bundle returned 200.
+
+502 outage and file handle leak fix (owner report 2026-11-24: ratatosk.dev returned 502;
+restart and fix). The tunnel was healthy, but `fadir.service`, up since 2026-11-18 08:48 UTC,
+had used all 1,024 of its file handles and no longer answered on loopback. 459 were
+connections to yfinance's `tkr-tz.db` and 435 to its WAL file: yfinance opens one SQLite
+connection to its caches on every thread and never closes it, and `yf.download(threads=True)`
+started new threads on every refresh. The first failures (`unable to open database file`,
+curl errors 27 and 6) were at 2026-11-20 19:26 UTC. The service was restarted at 09:30 UTC to
+restore the site. `4993dd3` closes the calling thread's cache connections after every
+yfinance call (`yahoo_call()` in `yf_client`, also around the company profile) and runs the
+batch download without yfinance's own threads. Reproduced on the VM with production's
+yfinance 1.7.0 in a throwaway cache folder: 50 short threads left 44 handles open before the
+fix and none after. Backend: the two changed VM files matched `2572750` before replacement and
+the fix was dry-run imported on the VM first; previous copies are in
+`/home/fadir-agent/fadir-tests/deploy-4993dd3/rollback/app.previous.tar`. The service
+restarted once at 09:35:08 UTC with `NRestarts=0`, `ExecMainStatus=0` and no startup errors;
+installed checksums match the commit. Loopback and public health and `/` returned 200 and an
+unauthenticated `/api/portfolio` returned 401. Sampled each minute from 09:35 to 09:43 UTC while
+the owner tab polled the portfolio and SIVE.ST chart (all 200), the process held 18-22 handles
+with no yfinance cache connection left open between calls; at 09:44 one was open (3 handles)
+during a call. Tests: 685 passed, none failing.
