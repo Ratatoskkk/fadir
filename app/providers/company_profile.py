@@ -16,6 +16,8 @@ from urllib.parse import urlparse
 
 import yfinance as yf
 
+from app.providers.yf_client import yahoo_call
+
 log = logging.getLogger(__name__)
 
 TTL_SECONDS = 24 * 3600
@@ -123,7 +125,8 @@ class _Failed(Exception):
 def _fetch(symbol: str) -> Profile | None:
     """The profile, or None when Yahoo has none. Raises _Failed when Yahoo failed."""
     try:
-        info = yf.Ticker(symbol).info
+        with yahoo_call():
+            info = yf.Ticker(symbol).info
     except Exception as exc:  # noqa: BLE001 - any Yahoo failure is retried after the back-off
         log.warning("profile(%s) failed: %s", symbol, exc)
         raise _Failed from exc

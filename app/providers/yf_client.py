@@ -13,6 +13,9 @@ Everything that touches Yahoo goes through here, so the awkward parts are handle
   enters a money path (SPEC §4).
 * Exponential backoff on transient failure, and batched `yf.download` for multi-symbol
   refreshes (SPEC §8 rate limiting).
+* yfinance keeps one SQLite connection to its own caches per thread and never closes it,
+  so every short-lived worker thread leaked two file handles until the process ran out of
+  them (2026-11-24). Each call here closes the calling thread's connections when it ends.
 """
 
 from __future__ import annotations
@@ -21,12 +24,15 @@ import logging
 import math
 import random
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_EVEN, Decimal
 
 import pandas as pd
 import yfinance as yf
+from yfinance import cache as yf_cache
 
 from app.providers.base import SplitEvent
 
@@ -63,8 +69,42 @@ def _to_decimal(value: object, quantum: Decimal | None = None) -> Decimal | None
 _CODE_ERRORS = (NameError, AttributeError, TypeError)
 
 
+#: yfinance's cache databases (time zones, cookies, ISINs). Private names, so a release
+#: that renames one only stops it being released, never breaks a fetch.
+_CACHE_MANAGERS = ("_TzDBManager", "_CookieDBManager", "_ISINDBManager")
+
+
+def release_cache_connections() -> None:
+    """Close the calling thread's connections to yfinance's SQLite caches.
+
+    The next yfinance call on this thread reopens them, so this is always safe to call.
+    """
+    for name in _CACHE_MANAGERS:
+        db = getattr(getattr(yf_cache, name, None), "_db", None)
+        if db is None:
+            continue
+        try:
+            db.close()
+        except Exception:  # noqa: BLE001 - a cache that will not close must not fail a fetch
+            log.debug("could not close yfinance cache %s", name, exc_info=True)
+
+
+@contextmanager
+def yahoo_call() -> Iterator[None]:
+    """Wrap every yfinance call so its cache connections do not outlive it."""
+    try:
+        yield
+    finally:
+        release_cache_connections()
+
+
 def _with_backoff(fn, what: str):  # type: ignore[no-untyped-def]
     """Retry `fn` with exponential backoff and jitter. Returns None on final failure."""
+    with yahoo_call():
+        return _retry(fn, what)
+
+
+def _retry(fn, what: str):  # type: ignore[no-untyped-def]
     last: Exception | None = None
     for attempt in range(MAX_ATTEMPTS):
         try:
@@ -147,7 +187,8 @@ def fetch_close_series_batch(
             actions=False,
             group_by="ticker",
             progress=False,
-            threads=True,
+            # yfinance's own threads would each leak a cache connection we cannot close.
+            threads=False,
         )
 
     frame = _with_backoff(_do, f"download({len(unique)} symbols)")
@@ -303,7 +344,10 @@ def search_symbols(
         quotes = hit[1]
     else:
         try:
-            raw = yf.Search(key, max_results=20, news_count=0, lists_count=0, enable_fuzzy_query=False).quotes
+            with yahoo_call():
+                raw = yf.Search(
+                    key, max_results=20, news_count=0, lists_count=0, enable_fuzzy_query=False
+                ).quotes
         except Exception as exc:  # noqa: BLE001 - a failed search returns nothing
             log.warning("symbol search failed: %s", exc)
             return []
