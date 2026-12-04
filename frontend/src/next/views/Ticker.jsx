@@ -22,7 +22,7 @@ const INTERVAL_MS = { "5m": 300000, "15m": 900000, "1h": 3600000, "1d": 86400000
 /** An intraday gap longer than this is a closed market, not a quiet one. */
 const CLOSED_GAP = 3 * 3600000;
 const STORE = "fadir.ticker";
-/** Moving-average lengths on offer: 5 to 200 bars in steps of 5. */
+/** Moving-average lengths on offer: 5 to 200 trading days in steps of 5. */
 const MA_PERIODS = Array.from({ length: 40 }, (_, k) => (k + 1) * 5);
 const MA_DEFAULT = 50;
 /** Simple or exponential (see dailyAverage). */
@@ -137,22 +137,33 @@ function useChart(symbol, range, weeks, pollSeconds, tick) {
   };
 }
 
+/** The daily series is asked for again at most this often; the server caches it for 5 min. */
+const DAILY_REFRESH_MS = 60000;
+
 /**
  * The symbol's daily closes from about three years before `since` (the first shown
  * day), for the moving average; fetched only while `enabled`. A stale answer is dropped.
+ * It is fetched again on the dashboard's price ticks (at most once a minute), so today's
+ * close reaches it once the session ends and a failed fetch is retried; the last answer
+ * stays on screen meanwhile.
  */
-function useDaily(symbol, since, enabled) {
+function useDaily(symbol, since, enabled, tick) {
   const key = enabled && symbol && since ? `${symbol}|${since}` : null;
   const [state, setState] = useState({ key: null, data: null, error: null });
+  const last = useRef({ key: null, at: 0 });
+  // An answer counts only while its key is still the one asked for; a tick never cancels
+  // a fetch in flight, so a throttled tick cannot lose it.
+  const keyRef = useRef(key);
+  keyRef.current = key;
   useEffect(() => {
-    if (!key) return undefined;
-    let current = true;
+    if (!key) return;
+    if (last.current.key === key && Date.now() - last.current.at < DAILY_REFRESH_MS) return;
+    last.current = { key, at: Date.now() };
     api.marketDaily(symbol, since).then(
-      (data) => { if (current) setState({ key, data, error: null }); },
-      (error) => { if (current) setState({ key, data: null, error }); },
+      (data) => { if (keyRef.current === key) setState({ key, data, error: null }); },
+      (error) => { if (keyRef.current === key) setState((s) => (s.key === key && s.data ? s : { key, data: null, error })); },
     );
-    return () => { current = false; };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = state.key === key;
   return { daily: fresh ? state.data : null, error: fresh ? state.error : null };
 }
@@ -340,11 +351,10 @@ export default function Ticker({ dash }) {
     : null), [cmpData]);
 
   // The N-day moving average over the daily closes, the same line on every range (see
-  // dailyAverage). It moves with the live price: a daily chart's own bars stand in for the
-  // daily series on their days, intraday bars carry their own price, and on a live range
-  // the newest daily close is the latest quote. A price line has no place on a chart of %
-  // changes.
-  const { daily, error: dailyError } = useDaily(symbol, data?.bars?.[data.warmup]?.day ?? null, maOn && !comparing);
+  // dailyAverage). It moves with the live price: intraday bars carry their own price, and
+  // a daily chart's own bars (the newest following the quote) stand in for the daily
+  // series on their days. A price line has no place on a chart of % changes.
+  const { daily, error: dailyError } = useDaily(symbol, data?.bars?.[data.warmup]?.day ?? null, maOn && !comparing, lastUpdated);
   const ma = useMemo(() => {
     if (!maOn || comparing || !series) return null;
     const name = `${t(`ticker.${maKind}`)} ${maPeriod}`;
@@ -356,15 +366,11 @@ export default function Ticker({ dash }) {
       const sorted = [...merged.keys()].sort();
       days = sorted;
       closes = sorted.map((d) => merged.get(d));
-    } else if (range !== "W" && data.price != null && closes.length) {
-      // The daily series is fetched once; its newest close (today's while the market trades,
-      // else the last session's) follows the polled quote. A past week's price is its own.
-      closes = [...closes.slice(0, -1), data.price];
     }
     const full = dailyAverage(data.bars, data.interval, days, closes, maPeriod, maKind);
     const values = view.mainAt.map((at) => full[series.idx[at]]);
     return { name, values, drawn: values.some((v) => v != null), failed: false };
-  }, [maOn, maPeriod, maKind, comparing, series, view, daily, dailyError, data, range, t]);
+  }, [maOn, maPeriod, maKind, comparing, series, view, daily, dailyError, data, t]);
   // Too few bars for the length picked: nothing to draw, so nothing to read either.
   const maShown = ma?.drawn ? ma : null;
 
@@ -842,8 +848,9 @@ export default function Ticker({ dash }) {
           )}
           {!comparing && (
             <span className={`legend-chip ma-chip ${maOn ? "" : "off"}`}>
-              <button type="button" className="ma-toggle" aria-pressed={maOn} onClick={() => setMaOn((v) => !v)}>
-                <i style={{ background: "var(--ma)" }} />{t("ticker.ma")}
+              {/* The type beside it names the line, so the toggle is its swatch. */}
+              <button type="button" className="ma-toggle" aria-pressed={maOn} aria-label={t("ticker.maToggle")} title={t("ticker.maToggle")} onClick={() => setMaOn((v) => !v)}>
+                <i style={{ background: "var(--ma)" }} />
               </button>
               <span className="ma-period">
                 <select aria-label={t("ticker.maKind")} value={maKind} onChange={(e) => { setMaKind(e.target.value); setMaOn(true); }}>

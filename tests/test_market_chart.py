@@ -609,7 +609,7 @@ def test_daily_history_reaches_three_years_before_the_window_and_is_cached(monke
     rows = market_chart.daily_history("AAPL", date(2026, 11, 20), date(2026, 12, 4))
     assert rows == [(date(2025, 1, 1), 10.5), (date(2025, 1, 2), 11.5), (date(2025, 1, 3), 12.5)]
     # 1,100 days before 2026-11-20 is in November 2023; the fetch starts on its first day.
-    assert calls == [("1d", date(2023, 11, 1), date(2026, 12, 5))]
+    assert calls == [("1d", date(2023, 11, 1), date(2026, 12, 6))]
     market_chart.daily_history("AAPL", date(2026, 11, 25), date(2026, 12, 4))
     assert len(calls) == 1  # same month: the cached series
 

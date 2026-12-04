@@ -643,7 +643,7 @@ input.small, select.small { height: 30px; padding: 0 8px; font-size: 12.5px; bor
 /* The moving average: a toggle and its length in one chip; picking a length shows the line. */
 .ma-chip { gap: 0; padding: 0 2px 0 0; }
 .ma-chip:hover { background: none; }
-.ma-toggle { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 4px 0 10px; border-radius: 6px 0 0 6px; color: inherit; transition: background 0.2s, color 0.2s; }
+.ma-toggle { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 100%; padding: 0 4px 0 8px; border-radius: 6px 0 0 6px; color: inherit; transition: background 0.2s, color 0.2s; }
 .ma-toggle:hover { background: var(--surface-2); color: var(--text); }
 .ma-short { padding: 0 6px 0 2px; color: var(--text-3); }
 .ma-period { position: relative; display: inline-flex; align-items: center; }
@@ -1010,6 +1010,7 @@ dialog[data-closing]::backdrop { opacity: 0; }
   .legend-chip { position: relative; height: 36px; }
   /* The MA chip holds two controls: each carries its own 44px target. */
   .ma-chip::before { content: none; }
+  .ma-toggle { min-width: 44px; }
   .ma-toggle::before { content: ""; position: absolute; inset: -4px 0; }
   /* 16px, or iOS zooms the page when the list opens. */
   .ma-period select { height: 44px; margin: -4px 0; font-size: 16px; }

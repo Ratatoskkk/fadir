@@ -378,7 +378,9 @@ def daily_history(symbol: str, since: date, today: date) -> list[tuple[date, flo
     start = lead.replace(day=1)
 
     def build():
-        series = yf_client.fetch_bars(symbol, "1d", start=start, end=today + timedelta(days=1))
+        # Two days past the server's date: east of UTC the exchange's today can be tomorrow
+        # here, and Yahoo's `end` is exclusive. Nothing past now comes back anyway.
+        series = yf_client.fetch_bars(symbol, "1d", start=start, end=today + timedelta(days=2))
         if series is None:
             return None
         # One close per local date; a repeated date (Yahoo's live bar beside the day's
