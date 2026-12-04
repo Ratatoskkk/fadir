@@ -2015,3 +2015,19 @@ new ones were trial-imported on the VM first; previous copies in
 returned 200 and an unauthenticated `/api/market/daily` 401. A first transfer failed locally
 (Windows tar read `C:` as a host) after the new asset names had been requested publicly, so
 Cloudflare served cached 404s for the new bundle for a few minutes after the deploy.
+
+EMA and live moving average (owner request 2026-12-04: EMA as an option beside SMA, and
+the averages live for the trading day, moving with the live price). `6be3da6` adds an
+SMA/EMA select to the MA chip (EMA weights the newest close 2 / (N + 1), seeded with the SMA
+of the first N closes). A regular-session intraday bar now counts its own price as its
+day's close so far, so the line moves with every quote and ends each day on the daily
+value; a pre-market bar holds the average as of the previous close and an after-hours bar
+as of the session's close. On live ranges the newest daily close follows the polled quote;
+a daily chart's own bars already did. The daily series reaches 1,100 days (about 750
+sessions) before the window, so a 200-day EMA has let go of all but about 0.5% of its seed.
+Tests: 690 passed. Backend and frontend: the two VM backend files matched `025a677` before
+replacement and were trial-imported first; previous copies in
+`/home/fadir-agent/fadir-tests/deploy-6be3da6/rollback/app.previous.tar`, previous bundle
+`/opt/fadir/frontend/dist.previous.ma-ema-20261204`. One restart, `NRestarts=0`,
+`ExecMainStatus=0`, no errors; installed checksums match. Loopback and public health, `/`,
+the new bundle and its App chunk returned 200 (requested only after the swap).
