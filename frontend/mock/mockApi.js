@@ -530,8 +530,10 @@ async function handle(req, res) {
     // The 1Y walk's daily bars, lead-in included: enough for a 200-day average there.
     const symbol = (url.searchParams.get("symbol") || "").toUpperCase();
     if (symbol === "NOPE") return send(res, 404, { detail: "no price data for NOPE" });
+    // Scaled to end at the 1D walk's price, so the average sits near the intraday line.
     const { bars } = marketChart(symbol, "1Y");
-    return send(res, 200, { symbol, days: bars.map((b) => b.day), closes: bars.map((b) => b.close) });
+    const scale = marketChart(symbol, "1D").price / bars[bars.length - 1].close;
+    return send(res, 200, { symbol, days: bars.map((b) => b.day), closes: bars.map((b) => b.close * scale) });
   }
   if (path === "/api/market/profile") {
     const symbol = (url.searchParams.get("symbol") || "").toUpperCase();

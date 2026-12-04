@@ -64,10 +64,11 @@ PREV_CLOSE_TTL_SECONDS = 300
 #: 25-bar ADX. A 24-hour market would otherwise ship months of hourly bars nobody sees.
 MAX_WARMUP = 300
 
-#: Daily closes for the moving average: the longest length offered is 200 trading days,
-#: about 290 calendar days; the fetch starts this far before the shown window, at the
-#: start of that month, so every request in a month shares one cached series.
-DAILY_LEAD_DAYS = 320
+#: Daily closes for the moving averages start this far before the shown window, at the
+#: start of that month, so every request in a month shares one cached series. About 750
+#: sessions: a 200-day SMA needs 200, and a 200-day EMA, seeded with an SMA, has let go of
+#: all but 0.5% of where it started after 2.3 × (N + 1) more.
+DAILY_LEAD_DAYS = 1100
 DAILY_TTL_SECONDS = 300
 #: The furthest back a daily series may start: the 5Y range and old week selections.
 MAX_DAILY_YEARS = 30
@@ -369,7 +370,7 @@ def _daily_closes(symbol: str) -> Mapping[date, float]:
 
 
 def daily_history(symbol: str, since: date, today: date) -> list[tuple[date, float]]:
-    """Each trading day's close, by the exchange's local date, from about 200 trading days
+    """Each trading day's close, by the exchange's local date, from about three years
     before `since` to today. A moving average of N days reads these whatever bars the
     chart shows. Raises ChartUnavailable when Yahoo has none.
     """

@@ -25,6 +25,8 @@ const STORE = "fadir.ticker";
 /** Moving-average lengths on offer: 5 to 200 bars in steps of 5. */
 const MA_PERIODS = Array.from({ length: 40 }, (_, k) => (k + 1) * 5);
 const MA_DEFAULT = 50;
+/** Simple or exponential (see dailyAverage). */
+const MA_KINDS = ["sma", "ema"];
 /** What a filter's line is: [term, explanation], keyed by filter. */
 const FILTER_NOTES = {
   maSlope: ["ticker.maSlope", "ticker.note.maSlope"],
@@ -136,7 +138,7 @@ function useChart(symbol, range, weeks, pollSeconds, tick) {
 }
 
 /**
- * The symbol's daily closes from about 200 trading days before `since` (the first shown
+ * The symbol's daily closes from about three years before `since` (the first shown
  * day), for the moving average; fetched only while `enabled`. A stale answer is dropped.
  */
 function useDaily(symbol, since, enabled) {
@@ -177,6 +179,7 @@ export default function Ticker({ dash }) {
   const [volOn, setVolOn] = useState(() => saved.volOn ?? false);
   const [maOn, setMaOn] = useState(() => saved.maOn ?? false);
   const [maPeriod, setMaPeriod] = useState(() => (MA_PERIODS.includes(saved.maPeriod) ? saved.maPeriod : MA_DEFAULT));
+  const [maKind, setMaKind] = useState(() => (MA_KINDS.includes(saved.maKind) ? saved.maKind : "sma"));
   const [fullDay, setFullDay] = useState(() => saved.fullDay ?? false);
   const [compareSymbol, setCompareSymbol] = useState(() => saved.compare ?? null);
   const [hover, setHover] = useState(null);
@@ -194,8 +197,8 @@ export default function Ticker({ dash }) {
   }, [symbol, portfolio, instruments]);
 
   useEffect(() => {
-    try { localStorage.setItem(STORE, JSON.stringify({ symbol, range, weeks, filters, avgOn, prevOn, volOn, maOn, maPeriod, fullDay, compare: compareSymbol })); } catch { /* private mode */ }
-  }, [symbol, range, weeks, filters, avgOn, prevOn, volOn, maOn, maPeriod, fullDay, compareSymbol]);
+    try { localStorage.setItem(STORE, JSON.stringify({ symbol, range, weeks, filters, avgOn, prevOn, volOn, maOn, maPeriod, maKind, fullDay, compare: compareSymbol })); } catch { /* private mode */ }
+  }, [symbol, range, weeks, filters, avgOn, prevOn, volOn, maOn, maPeriod, maKind, fullDay, compareSymbol]);
 
   const { data, error, loading, reload } = useChart(symbol, range, weeks, interval, lastUpdated);
   const weekKey = weeks.join(",");
@@ -336,14 +339,15 @@ export default function Ticker({ dash }) {
     ? { close: cmpData.bars.map((b) => b.close), high: cmpData.bars.map((b) => b.high), low: cmpData.bars.map((b) => b.low) }
     : null), [cmpData]);
 
-  // The N-day moving average: the mean of the last N daily closes, the same line on every
-  // range (see dailyAverage). A daily chart's own bars stand in for the daily series on
-  // their days, so today's average moves with the live price as the line does. A price
-  // line has no place on a chart of % changes.
+  // The N-day moving average over the daily closes, the same line on every range (see
+  // dailyAverage). It moves with the live price: a daily chart's own bars stand in for the
+  // daily series on their days, intraday bars carry their own price, and on a live range
+  // the newest daily close is the latest quote. A price line has no place on a chart of %
+  // changes.
   const { daily, error: dailyError } = useDaily(symbol, data?.bars?.[data.warmup]?.day ?? null, maOn && !comparing);
   const ma = useMemo(() => {
     if (!maOn || comparing || !series) return null;
-    const name = `${t("ticker.ma")} ${maPeriod}`;
+    const name = `${t(`ticker.${maKind}`)} ${maPeriod}`;
     if (!daily) return { name, values: null, drawn: false, failed: Boolean(dailyError) };
     let { days, closes } = daily;
     if (data.interval === "1d") {
@@ -352,11 +356,15 @@ export default function Ticker({ dash }) {
       const sorted = [...merged.keys()].sort();
       days = sorted;
       closes = sorted.map((d) => merged.get(d));
+    } else if (range !== "W" && data.price != null && closes.length) {
+      // The daily series is fetched once; its newest close (today's while the market trades,
+      // else the last session's) follows the polled quote. A past week's price is its own.
+      closes = [...closes.slice(0, -1), data.price];
     }
-    const full = dailyAverage(data.bars, data.interval, days, closes, maPeriod);
+    const full = dailyAverage(data.bars, data.interval, days, closes, maPeriod, maKind);
     const values = view.mainAt.map((at) => full[series.idx[at]]);
     return { name, values, drawn: values.some((v) => v != null), failed: false };
-  }, [maOn, maPeriod, comparing, series, view, daily, dailyError, data, t]);
+  }, [maOn, maPeriod, maKind, comparing, series, view, daily, dailyError, data, range, t]);
   // Too few bars for the length picked: nothing to draw, so nothing to read either.
   const maShown = ma?.drawn ? ma : null;
 
@@ -838,7 +846,13 @@ export default function Ticker({ dash }) {
                 <i style={{ background: "var(--ma)" }} />{t("ticker.ma")}
               </button>
               <span className="ma-period">
-                {/* Picking a length shows the line. */}
+                <select aria-label={t("ticker.maKind")} value={maKind} onChange={(e) => { setMaKind(e.target.value); setMaOn(true); }}>
+                  {MA_KINDS.map((k) => <option key={k} value={k}>{t(`ticker.${k}`)}</option>)}
+                </select>
+                <Icon name="down" size={12} />
+              </span>
+              <span className="ma-period">
+                {/* Picking a type or a length shows the line. */}
                 <select className="num" aria-label={t("ticker.maPeriod")} value={maPeriod} onChange={(e) => { setMaPeriod(Number(e.target.value)); setMaOn(true); }}>
                   {MA_PERIODS.map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>

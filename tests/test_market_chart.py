@@ -597,7 +597,7 @@ def test_each_bar_carries_its_local_trading_day(client, monkeypatch):  # noqa: F
     assert body["bars"][0]["day"] == "2026-11-13"
 
 
-def test_daily_history_reaches_200_sessions_before_the_window_and_is_cached(monkeypatch):
+def test_daily_history_reaches_three_years_before_the_window_and_is_cached(monkeypatch):
     calls = []
 
     def fetch(symbol, interval, period=None, *, start=None, end=None, prepost=False):
@@ -608,8 +608,8 @@ def test_daily_history_reaches_200_sessions_before_the_window_and_is_cached(monk
     monkeypatch.setattr(yf_client, "fetch_bars", fetch)
     rows = market_chart.daily_history("AAPL", date(2026, 11, 20), date(2026, 12, 4))
     assert rows == [(date(2025, 1, 1), 10.5), (date(2025, 1, 2), 11.5), (date(2025, 1, 3), 12.5)]
-    # 320 days before 2026-11-20 is 2026-01-04; the fetch starts on that month's first day.
-    assert calls == [("1d", date(2026, 1, 1), date(2026, 12, 5))]
+    # 1,100 days before 2026-11-20 is in November 2023; the fetch starts on its first day.
+    assert calls == [("1d", date(2023, 11, 1), date(2026, 12, 5))]
     market_chart.daily_history("AAPL", date(2026, 11, 25), date(2026, 12, 4))
     assert len(calls) == 1  # same month: the cached series
 

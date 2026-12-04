@@ -24,19 +24,42 @@ const weekEnd = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 6 * 86400000)
 
 /**
  * A moving average of `length` trading days at each bar, whatever the bars' interval, as
- * an N-day average is read everywhere: the mean of the last N daily closes. `days` and
- * `closes` are the daily closes by local date (YYYY-MM-DD), oldest first; each bar has its
- * local `day`. A daily bar reads the average through its own day, a weekly bar through
- * its week's last trading day. An intraday bar reads it as of the last close before it:
- * the previous session's, or its own session's once that has closed (after hours), so a
- * day never borrows a close it has not reached.
+ * an N-day average is read everywhere: over the daily closes. `kind` is "sma" (the mean of
+ * the last N closes) or "ema" (each close weighted 2 / (N + 1), the rest carried over,
+ * seeded with the SMA of the first N). `days` and `closes` are the daily closes by local
+ * date (YYYY-MM-DD), oldest first; each bar has its local `day`.
+ *
+ * A daily bar reads the average through its own day, a weekly bar through its week's last
+ * trading day. A regular-session intraday bar takes its own close as its day's close so
+ * far, so the line moves with the price through the session and ends the day on the daily
+ * value. A pre-market bar holds the average as of the previous close, an after-hours bar
+ * as of its own session's close: neither is a close.
  */
-export function dailyAverage(bars, interval, days, closes, length) {
+export function dailyAverage(bars, interval, days, closes, length, kind = "sma") {
+  const n = closes.length;
   const sums = [0];
   for (const c of closes) sums.push(sums[sums.length - 1] + c);
+  const alpha = 2 / (length + 1);
+  const ema = new Array(n).fill(null);
+  if (kind === "ema") {
+    for (let i = length - 1; i < n; i++) {
+      ema[i] = i === length - 1 ? sums[length] / length : alpha * closes[i] + (1 - alpha) * ema[i - 1];
+    }
+  }
+  // The average over the first `end` daily closes.
+  const settled = (end) => {
+    if (end < length) return null;
+    return kind === "ema" ? ema[end - 1] : (sums[end] - sums[end - length]) / length;
+  };
+  // The same with `price` as one more close after them: a session still trading.
+  const developing = (end, price) => {
+    if (end + 1 < length) return null;
+    if (kind === "ema" && end >= length) return alpha * price + (1 - alpha) * ema[end - 1];
+    return (sums[end] - sums[end + 1 - length] + price) / length;
+  };
   // How many daily closes fall on or before (or strictly before) a date.
   const count = (day, inclusive) => {
-    let lo = 0, hi = days.length;
+    let lo = 0, hi = n;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
       if (days[mid] < day || (inclusive && days[mid] === day)) lo = mid + 1;
@@ -47,10 +70,11 @@ export function dailyAverage(bars, interval, days, closes, length) {
   const intraday = /[mh]$/.test(interval);
   return bars.map((bar) => {
     if (!bar.day) return null;
-    const end = interval === "1wk"
-      ? count(weekEnd(bar.day), true)
-      : count(bar.day, !intraday || bar.extended === "post");
-    return end >= length ? (sums[end] - sums[end - length]) / length : null;
+    if (interval === "1wk") return settled(count(weekEnd(bar.day), true));
+    if (!intraday) return settled(count(bar.day, true));
+    if (bar.extended === "pre") return settled(count(bar.day, false));
+    if (bar.extended === "post") return settled(count(bar.day, true));
+    return developing(count(bar.day, false), bar.close);
   });
 }
 

@@ -1663,7 +1663,7 @@ def get_market_daily(
     symbol: str = Query(min_length=1, max_length=32),
     since: date = Query(),
 ) -> MarketDailyOut:
-    """Daily closes from about 200 trading days before `since` (the first shown day) to today."""
+    """Daily closes from about three years before `since` (the first shown day) to today."""
     symbol = symbol.strip().upper()
     if not instruments_service.SYMBOL_PATTERN.fullmatch(symbol):
         raise HTTPException(422, "invalid symbol")
