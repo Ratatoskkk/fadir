@@ -22,6 +22,9 @@ const INTERVAL_MS = { "5m": 300000, "15m": 900000, "1h": 3600000, "1d": 86400000
 /** An intraday gap longer than this is a closed market, not a quiet one. */
 const CLOSED_GAP = 3 * 3600000;
 const STORE = "fadir.ticker";
+/** Moving-average lengths on offer: 5 to 200 bars in steps of 5. */
+const MA_PERIODS = Array.from({ length: 40 }, (_, k) => (k + 1) * 5);
+const MA_DEFAULT = 50;
 /** What a filter's line is: [term, explanation], keyed by filter. */
 const FILTER_NOTES = {
   maSlope: ["ticker.maSlope", "ticker.note.maSlope"],
@@ -152,6 +155,8 @@ export default function Ticker({ dash }) {
   const [avgOn, setAvgOn] = useState(() => saved.avgOn ?? true);
   const [prevOn, setPrevOn] = useState(() => saved.prevOn ?? true);
   const [volOn, setVolOn] = useState(() => saved.volOn ?? false);
+  const [maOn, setMaOn] = useState(() => saved.maOn ?? false);
+  const [maPeriod, setMaPeriod] = useState(() => (MA_PERIODS.includes(saved.maPeriod) ? saved.maPeriod : MA_DEFAULT));
   const [fullDay, setFullDay] = useState(() => saved.fullDay ?? false);
   const [compareSymbol, setCompareSymbol] = useState(() => saved.compare ?? null);
   const [hover, setHover] = useState(null);
@@ -169,8 +174,8 @@ export default function Ticker({ dash }) {
   }, [symbol, portfolio, instruments]);
 
   useEffect(() => {
-    try { localStorage.setItem(STORE, JSON.stringify({ symbol, range, weeks, filters, avgOn, prevOn, volOn, fullDay, compare: compareSymbol })); } catch { /* private mode */ }
-  }, [symbol, range, weeks, filters, avgOn, prevOn, volOn, fullDay, compareSymbol]);
+    try { localStorage.setItem(STORE, JSON.stringify({ symbol, range, weeks, filters, avgOn, prevOn, volOn, maOn, maPeriod, fullDay, compare: compareSymbol })); } catch { /* private mode */ }
+  }, [symbol, range, weeks, filters, avgOn, prevOn, volOn, maOn, maPeriod, fullDay, compareSymbol]);
 
   const { data, error, loading, reload } = useChart(symbol, range, weeks, interval, lastUpdated);
   const weekKey = weeks.join(",");
@@ -311,6 +316,17 @@ export default function Ticker({ dash }) {
     ? { close: cmpData.bars.map((b) => b.close), high: cmpData.bars.map((b) => b.high), low: cmpData.bars.map((b) => b.low) }
     : null), [cmpData]);
 
+  // The simple moving average of the close, over every bar so it is true from the first
+  // shown one, drawn on the price. A price line has no place on a chart of % changes.
+  const ma = useMemo(() => {
+    if (!maOn || comparing || !series) return null;
+    const full = sma(series.all.close, maPeriod);
+    const values = view.mainAt.map((at) => full[series.idx[at]]);
+    return { name: `${t("ticker.ma")} ${maPeriod}`, values, drawn: values.some((v) => v != null) };
+  }, [maOn, maPeriod, comparing, series, view, t]);
+  // Too few bars for the length picked: nothing to draw, so nothing to read either.
+  const maShown = ma?.drawn ? ma : null;
+
   // Volume is the ticker's own: two tickers' share counts never share a scale.
   const showVolume = Boolean(series?.hasVolume) && !comparing;
   const volumeBars = useMemo(() => (showVolume
@@ -443,6 +459,7 @@ export default function Ticker({ dash }) {
     ...(showVolume ? [["ticker.volume", "ticker.note.volume"]] : []),
     ...(panes.some((p) => !p.histogram) ? [["ticker.levelLine", "ticker.note.level"]] : []),
     ...panes.filter((p) => !p.histogram).map((p) => (p.asPct ? ["ticker.maSlope", "ticker.note.maSlopePct"] : FILTER_NOTES[p.key])).filter(Boolean),
+    ...(maShown ? [["ticker.ma", "ticker.note.ma"]] : []),
     ...(marks.some((m) => !m.dotted) ? [["pos.avgBuy", "ticker.note.avgBuy"]] : []),
     ...(marks.some((m) => m.dotted) ? [["ticker.prevClose", "ticker.note.prevClose"]] : []),
     ["ticker.measure", "ticker.note.measure"],
@@ -499,6 +516,19 @@ export default function Ticker({ dash }) {
       if (Number.isFinite(high)) rows.push(["ticker.high", quote(Math.max(high, from))], ["ticker.low", quote(Math.min(low, from))]);
     }
     if (showVolume) rows.push(["ticker.volume", compact(volume)]);
+    const ma = maShown;
+    const maRow = ma ? (() => {
+      const from = ma.values[a], to = ma.values[b];
+      const d = from == null || to == null ? null : to - from;
+      said.push(`${ma.name} ${signedQuote(d)}`);
+      return (
+        <div key="ma" className="tip-row">
+          <i style={{ background: "var(--ma)" }} />{ma.name}
+          <span className="measure-span num">{quote(from)} → {quote(to)}</span>
+          <b className="num">{signedQuote(d)}</b>
+        </div>
+      );
+    })() : null;
     const paneRows = panes.map((p) => {
       if (p.histogram) {
         const net = nets[histograms.indexOf(p)];
@@ -529,12 +559,13 @@ export default function Ticker({ dash }) {
           {head}
           {rows.length > 0 && <div className="tip-sep" />}
           {rows.map(([label, value]) => <div key={label} className="tip-row">{t(label)}<b className="num">{value}</b></div>)}
+          {maRow}
           {paneRows.length > 0 && <div className="tip-sep" />}
           {paneRows}
         </>
       ),
     };
-  }, [view, series, panes, comparing, showVolume, symbol, compareSymbol, intraday, t]);
+  }, [view, series, panes, maShown, comparing, showVolume, symbol, compareSymbol, intraday, t]);
 
   const picker = (
     <Popover
@@ -589,6 +620,7 @@ export default function Ticker({ dash }) {
           <div key={key} className="tip-row">{t(label)}<b className="num">{quote(hoverBar[key])}</b></div>
         ))
       )}
+      {maShown && <div className="tip-row"><i style={{ background: "var(--ma)" }} />{maShown.name}<b className="num">{quote(maShown.values[hover])}</b></div>}
       {showVolume && <div className="tip-row">{t("ticker.volume")}<b className="num">{compact(hoverBar.volume)}</b></div>}
       {prevClose !== null && !comparing && (
         <div className="tip-row">{t("ticker.vsPrevClose")}<b className={`num ${toneOf(hoverBar.close - prevClose)}`}>{ratioPct(hoverBar.close / prevClose)}</b></div>
@@ -615,6 +647,7 @@ export default function Ticker({ dash }) {
       ...(sessionOf(hoverBar) && (!comparing || view.mainOwn[hover]) ? [sessionOf(hoverBar)] : []),
       `${t("ticker.close")} ${quote(hoverBar.close)}`,
       ...(prevClose !== null && !comparing ? [`${t("ticker.vsPrevClose")} ${ratioPct(hoverBar.close / prevClose)}`] : []),
+      ...(maShown ? [`${maShown.name} ${quote(maShown.values[hover])}`] : []),
       ...(comparing ? [`${symbol} ${pct(view.closeRead[hover])}`, `${compareSymbol} ${pct(view.compareRead[hover])}`] : []),
       ...panes.map((p) => {
         if (p.histogram) {
@@ -766,6 +799,21 @@ export default function Ticker({ dash }) {
               {t("ticker.fullDay")}
             </button>
           )}
+          {!comparing && (
+            <span className={`legend-chip ma-chip ${maOn ? "" : "off"}`}>
+              <button type="button" className="ma-toggle" aria-pressed={maOn} onClick={() => setMaOn((v) => !v)}>
+                <i style={{ background: "var(--ma)" }} />{t("ticker.ma")}
+              </button>
+              <span className="ma-period">
+                {/* Picking a length shows the line. */}
+                <select className="num" aria-label={t("ticker.maPeriod")} value={maPeriod} onChange={(e) => { setMaPeriod(Number(e.target.value)); setMaOn(true); }}>
+                  {MA_PERIODS.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <Icon name="down" size={12} />
+              </span>
+              {ma && !ma.drawn && <span className="ma-short">{t("ticker.maShort")}</span>}
+            </span>
+          )}
           {showVolume && (
             <button type="button" className={`legend-chip ${volOn ? "" : "off"}`} aria-pressed={volOn} onClick={() => setVolOn((v) => !v)}>
               {t("ticker.volume")}
@@ -823,6 +871,7 @@ export default function Ticker({ dash }) {
               times={view.times}
               axisTimes={axisTimes}
               volume={volumeBars}
+              overlay={maShown?.values ?? null}
               close={view.close}
               compare={view.compare}
               closeDash={view.closeDash}

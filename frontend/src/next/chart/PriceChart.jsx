@@ -66,6 +66,7 @@ function readColors() {
     price: v("--accent"),
     level: v("--text-3"),
     mark: v("--cost"),
+    ma: v("--ma"),
     compare: v("--compare"),
     extended: v("--extended"),
     compareExtended: v("--compare-extended"),
@@ -128,6 +129,10 @@ function extent(values, extra = []) {
  * bars; the connection into such a point is drawn in the line's extended-hours colour.
  */
 /**
+ * `overlay` is a line in price units over the same points (a moving average), drawn
+ * thinner under the price line and fitted on the price axis.
+ */
+/**
  * Dragging across the chart (or Enter, then the arrow keys) measures between two bars:
  * a band across every pane, a line between the two prices, and `measure(a, b)`'s
  * { content, spoken } in a pop-up beside the band, never over it (under the chart when there
@@ -135,7 +140,7 @@ function extent(values, extra = []) {
  * and `b` are point indices in time order. A click, Escape or a new drag clears it, and so
  * does a new `resetKey` (another ticker, range or comparison: the indices mean other bars).
  */
-export default function PriceChart({ times, axisTimes = null, volume = null, close, compare = null, closeDash = null, compareDash = null, closeExtended = null, compareExtended = null, formatY = quote, panes, marks = [], breaks = [], heads, formatX, live, onHover, tooltip, measure = null, measureName, measureLabel, resetKey, ariaLabel, roleLabel }) {
+export default function PriceChart({ times, axisTimes = null, volume = null, overlay = null, close, compare = null, closeDash = null, compareDash = null, closeExtended = null, compareExtended = null, formatY = quote, panes, marks = [], breaks = [], heads, formatX, live, onHover, tooltip, measure = null, measureName, measureLabel, resetKey, ariaLabel, roleLabel }) {
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
   const tipRef = useRef(null);
@@ -162,14 +167,14 @@ export default function PriceChart({ times, axisTimes = null, volume = null, clo
     st.down = null;
     if (st.dragging) { st.dragging = false; setDragging(false); }
   };
-  st.props = { times, axisTimes, volume, close, compare, closeDash, compareDash, closeExtended, compareExtended, formatY, panes, marks, breaks, formatX, live };
+  st.props = { times, axisTimes, volume, overlay, close, compare, closeDash, compareDash, closeExtended, compareExtended, formatY, panes, marks, breaks, formatX, live };
   st.onHover = onHover;
 
   const draw = () => {
     st.frame = 0;
     const canvas = canvasRef.current;
     if (!canvas || !st.colors) return;
-    const { times: barTimes, axisTimes: span, volume: vol, close: ys, compare: cs, closeDash: yDash, compareDash: cDash, closeExtended: yExt, compareExtended: cExt, formatY: fy, panes: ps, marks: ms, breaks: bs, formatX: fx, live: isLive } = st.props;
+    const { times: barTimes, axisTimes: span, volume: vol, overlay: ov, close: ys, compare: cs, closeDash: yDash, compareDash: cDash, closeExtended: yExt, compareExtended: cExt, formatY: fy, panes: ps, marks: ms, breaks: bs, formatX: fx, live: isLive } = st.props;
     const { w, h, dpr, colors: c } = st;
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -300,7 +305,8 @@ export default function PriceChart({ times, axisTimes = null, volume = null, clo
     };
 
     // Price.
-    let [pLo, pHi] = cs ? extent([...ys, ...cs]) : extent(ys, ms.filter((m) => m.fit).map((m) => m.value));
+    // The average is fitted too: it was asked for, so it is never pushed off the plot.
+    let [pLo, pHi] = cs ? extent([...ys, ...cs]) : extent(ov ? [...ys, ...ov] : ys, ms.filter((m) => m.fit).map((m) => m.value));
     // Volume bars take the bottom band; the price range drops to make room, so the line
     // runs above them rather than through them.
     if (vol) pLo -= ((pHi - pLo) * VOLUME_BAND) / (1 - VOLUME_BAND);
@@ -370,6 +376,7 @@ export default function PriceChart({ times, axisTimes = null, volume = null, clo
       ctx.fillStyle = c.cross;
       ctx.fillText(mark.label, right - 4, y - 4);
     }
+    if (ov) stroke(ov, yPrice, c.ma, 1.4);
     if (cs) stroke(cs, yPrice, c.compare, 1.8, cDash, cExt, c.compareExtended);
     stroke(ys, yPrice, c.price, 2, yDash, yExt, c.extended);
     const dots = [];
@@ -554,6 +561,8 @@ export default function PriceChart({ times, axisTimes = null, volume = null, clo
         if (v != null) dots.push([yOf(v), color]);
       };
       dot(ys, yPrice, yExt?.[i] ? c.extended : c.price);
+      // No dot before the average has enough bars: there is no line there.
+      if (ov?.[i] != null) dot(ov, yPrice, c.ma);
       dot(cs, yPrice, cExt?.[i] ? c.compareExtended : c.compare);
       ps.forEach((pane, k) => {
         if (pane.histogram) return;

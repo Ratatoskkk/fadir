@@ -48,6 +48,8 @@
   /* The Ticker filters: one accent hue at three lightnesses (DESLOP 50). */
   /* A compared ticker: the one warm hue on the Ticker tab, so it never reads as a shade of the main line. */
   --compare: oklch(0.8 0.13 65);
+  /* A moving average on the price: context, so neutral (DESLOP 50); solid, where the cost line is dashed. */
+  --ma: oklch(0.8 0.012 258);
   /* Pre-market and after hours: each line's own hue, muted, so it reads as the same price out of session. */
   --extended: oklch(0.6 0.05 258);
   --compare-extended: oklch(0.64 0.06 65);
@@ -78,6 +80,7 @@
   --warn: oklch(0.52 0.11 75);
   --on-solid: oklch(0.985 0.004 258);
   --compare: oklch(0.56 0.14 55);
+  --ma: oklch(0.45 0.015 258);
   --extended: oklch(0.62 0.06 258);
   --compare-extended: oklch(0.62 0.07 55);
   --chart-grid: oklch(0.92 0.006 258);
@@ -637,6 +640,19 @@ input.small, select.small { height: 30px; padding: 0 8px; font-size: 12.5px; bor
 .compare-chip .chip-x:hover { background: var(--surface-3); color: var(--text); }
 .legend-chip i.dashed { height: 0; border-top: 2px dashed currentColor; border-radius: 0; }
 .legend-chip i.dotted { height: 0; border-top: 2px dotted var(--text-3); border-radius: 0; }
+/* The moving average: a toggle and its length in one chip; picking a length shows the line. */
+.ma-chip { gap: 0; padding: 0 2px 0 0; }
+.ma-chip:hover { background: none; }
+.ma-toggle { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 4px 0 10px; border-radius: 6px 0 0 6px; color: inherit; transition: background 0.2s, color 0.2s; }
+.ma-toggle:hover { background: var(--surface-2); color: var(--text); }
+.ma-short { padding: 0 6px 0 2px; color: var(--text-3); }
+.ma-period { position: relative; display: inline-flex; align-items: center; }
+.ma-period select {
+  appearance: none; height: 22px; padding: 0 18px 0 6px; border: 0; border-radius: 5px;
+  background: none; font-size: 12.5px; color: var(--text); cursor: pointer;
+}
+.ma-period select:hover { background: var(--surface-3); }
+.ma-period .icon { position: absolute; right: 4px; color: var(--text-3); pointer-events: none; }
 .footnotes-wrap { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
 .footnotes-wrap summary { width: fit-content; min-height: 32px; display: flex; align-items: center; cursor: pointer; font-size: 12.5px; color: var(--text-2); list-style: none; }
 .footnotes-wrap summary::-webkit-details-marker { display: none; }
@@ -992,6 +1008,11 @@ dialog[data-closing]::backdrop { opacity: 0; }
   .segmented button { height: 38px; }
   .segmented button::before, .legend-chip::before, .pan .icon-btn::before { content: ""; position: absolute; inset: -4px 0; }
   .legend-chip { position: relative; height: 36px; }
+  /* The MA chip holds two controls: each carries its own 44px target. */
+  .ma-chip::before { content: none; }
+  .ma-toggle::before { content: ""; position: absolute; inset: -4px 0; }
+  /* 16px, or iOS zooms the page when the list opens. */
+  .ma-period select { height: 44px; margin: -4px 0; font-size: 16px; }
   .legend { gap: 8px 6px; }
   .pan .icon-btn { position: relative; width: 40px; height: 40px; }
   .pan.inert { display: none; }
