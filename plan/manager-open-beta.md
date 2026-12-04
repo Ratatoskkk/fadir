@@ -1994,3 +1994,24 @@ all fixed; the axis fitting the MA was kept on purpose. Frontend only, no restar
 installed checksums match the build for all 12 files; rollback bundle
 `/opt/fadir/frontend/dist.previous.ma-line-20261204`. Loopback and public health, `/`, the
 new bundle and its App chunk returned 200.
+
+Moving average in trading days (owner report 2026-12-04: the MA was calculated from the
+chart being viewed). `d8c2620` averaged the last N of the chart's own bars, so MA 50 was 50
+five-minute bars on 1D and 50 weeks on 5Y. An N-day moving average is the mean of the last
+N daily closes (trading days, weekends and holidays excluded), so `025a677` reads it from
+daily closes on every range: bars now carry their exchange-local `day`, and
+`/api/market/daily?symbol&since` serves daily closes from the first of the month 320 days
+before the shown window (about 220 sessions) to today, fetched only while the MA is on and
+cached for 5 minutes. A daily bar reads the average through its own day (the chart's own
+bars, live quote included, stand in for the daily series), a weekly bar through its week's
+last trading day, an intraday bar as of the last close before it, so it steps once a session
+and never reads a close it has not reached. Checked against Yahoo: AAPL's 50-day average to
+the 2026-12-02 close came to 344.30, Yahoo's `fiftyDayAverage` 344.3016. Tests: 690 passed.
+Backend and frontend: the three VM backend files matched `846d576` before replacement and the
+new ones were trial-imported on the VM first; previous copies in
+`/home/fadir-agent/fadir-tests/deploy-025a677/rollback/app.previous.tar`, previous bundle
+`/opt/fadir/frontend/dist.previous.ma-days-20261204`. One restart, `NRestarts=0`,
+`ExecMainStatus=0`, no errors; installed checksums match. Loopback and public health and `/`
+returned 200 and an unauthenticated `/api/market/daily` 401. A first transfer failed locally
+(Windows tar read `C:` as a host) after the new asset names had been requested publicly, so
+Cloudflare served cached 404s for the new bundle for a few minutes after the deploy.
