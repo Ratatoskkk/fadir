@@ -2031,3 +2031,20 @@ replacement and were trial-imported first; previous copies in
 `/opt/fadir/frontend/dist.previous.ma-ema-20261204`. One restart, `NRestarts=0`,
 `ExecMainStatus=0`, no errors; installed checksums match. Loopback and public health, `/`,
 the new bundle and its App chunk returned 200 (requested only after the swap).
+
+Moving average review fixes (owner request 2026-12-04: code review on medium and UI review
+for `025a677` and `6be3da6`, which had none, then fix). `273c28f`: the override that put the
+polled quote on the daily series' last row is gone (fetched before the open, that row was
+yesterday, so yesterday's close became today's live price); the daily series is fetched
+again on price ticks at most once a minute (the server caches it for 5), so today's close
+reaches after-hours bars and the 5Y current week and a failed fetch retries, which its
+message now says; daily bars are fetched to two days past the server's date for exchanges
+east of UTC; the MA chip's toggle is its swatch, named "Moving average", since the SMA/EMA
+picker beside it names the line. Not changed: futures evening bars are dated by calendar
+day, not session, so they read one session late; that needs a session day from the backend.
+Tests: 690 passed. Backend and frontend: the VM's `market_chart.py` matched `6be3da6` and the
+new one was trial-imported first; previous copy in
+`/home/fadir-agent/fadir-tests/deploy-273c28f/rollback/app.previous.tar`, previous bundle
+`/opt/fadir/frontend/dist.previous.ma-review-20261204`. One restart, `NRestarts=0`,
+`ExecMainStatus=0`, no errors; installed checksums match. Loopback and public health, `/`,
+the new bundle and its App chunk returned 200.
