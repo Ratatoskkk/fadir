@@ -1979,3 +1979,18 @@ unauthenticated `/api/portfolio` returned 401. Sampled each minute from 09:35 to
 the owner tab polled the portfolio and SIVE.ST chart (all 200), the process held 18-22 handles
 with no yfinance cache connection left open between calls; at 09:44 one was open (3 handles)
 during a call. Tests: 685 passed, none failing.
+
+Moving average deployment (owner request 2026-12-04: a togglable MA line on the Ticker
+chart, length 5 to 200). `d8c2620` adds an MA chip to the Ticker legend: a toggle and a
+length select (5 to 200 in steps of 5; picking a length turns the line on). The simple
+average of the close runs over the lead-in bars, so it is true from the first shown bar,
+and is drawn in a neutral `--ma` line under the price, fitted on the price axis. It is read
+in the tooltip, the measuring pop-up and the spoken reading, hidden while comparing, and
+the chip says "too few bars" when the length outruns the history. The code review (two
+Sonnet reviewers, medium) and UI review found a toggle covered by the phone tap-area
+expander, a 22px select that zooms iOS, a hover dot before the line starts, no feedback
+for an undrawable length, a wrong token comment and a footnote repeating the control,
+all fixed; the axis fitting the MA was kept on purpose. Frontend only, no restart:
+installed checksums match the build for all 12 files; rollback bundle
+`/opt/fadir/frontend/dist.previous.ma-line-20261204`. Loopback and public health, `/`, the
+new bundle and its App chunk returned 200.
