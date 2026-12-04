@@ -76,6 +76,7 @@ from app.schemas import (
     LiquidationOut,
     MarketBarOut,
     MarketChartOut,
+    MarketDailyOut,
     MarketProfileOut,
     PortfolioOut,
     PortfolioOptionOut,
@@ -1648,12 +1649,32 @@ def get_market_chart(
         previous_close_date=result.previous_close_on,
         bars=[
             MarketBarOut(
-                at=b.at.astimezone(timezone.utc), open=b.open, high=b.high, low=b.low, close=b.close,
+                at=b.at.astimezone(timezone.utc), day=b.at.date(), open=b.open, high=b.high, low=b.low, close=b.close,
                 volume=b.volume, extended=b.extended,
             )
             for b in series.bars
         ],
     )
+
+
+@private_router.get("/market/daily", response_model=MarketDailyOut)
+def get_market_daily(
+    _authority: AuthorityDep,
+    symbol: str = Query(min_length=1, max_length=32),
+    since: date = Query(),
+) -> MarketDailyOut:
+    """Daily closes from about 200 trading days before `since` (the first shown day) to today."""
+    symbol = symbol.strip().upper()
+    if not instruments_service.SYMBOL_PATTERN.fullmatch(symbol):
+        raise HTTPException(422, "invalid symbol")
+    today = date.today()
+    if since > today + timedelta(days=1) or since < today - timedelta(days=366 * market_chart.MAX_DAILY_YEARS):
+        raise HTTPException(422, "since out of range")
+    try:
+        rows = market_chart.daily_history(symbol, min(since, today), today)
+    except market_chart.ChartUnavailable as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return MarketDailyOut(symbol=symbol, days=[d for d, _ in rows], closes=[c for _, c in rows])
 
 
 @private_router.get("/market/profile", response_model=MarketProfileOut)

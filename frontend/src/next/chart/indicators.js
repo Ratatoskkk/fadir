@@ -19,6 +19,41 @@ export function sma(values, length) {
   return out;
 }
 
+/** The local date six days after `day` (YYYY-MM-DD): the last day of a weekly bar's week. */
+const weekEnd = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
+
+/**
+ * A moving average of `length` trading days at each bar, whatever the bars' interval, as
+ * an N-day average is read everywhere: the mean of the last N daily closes. `days` and
+ * `closes` are the daily closes by local date (YYYY-MM-DD), oldest first; each bar has its
+ * local `day`. A daily bar reads the average through its own day, a weekly bar through
+ * its week's last trading day. An intraday bar reads it as of the last close before it:
+ * the previous session's, or its own session's once that has closed (after hours), so a
+ * day never borrows a close it has not reached.
+ */
+export function dailyAverage(bars, interval, days, closes, length) {
+  const sums = [0];
+  for (const c of closes) sums.push(sums[sums.length - 1] + c);
+  // How many daily closes fall on or before (or strictly before) a date.
+  const count = (day, inclusive) => {
+    let lo = 0, hi = days.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (days[mid] < day || (inclusive && days[mid] === day)) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const intraday = /[mh]$/.test(interval);
+  return bars.map((bar) => {
+    if (!bar.day) return null;
+    const end = interval === "1wk"
+      ? count(weekEnd(bar.day), true)
+      : count(bar.day, !intraday || bar.extended === "post");
+    return end >= length ? (sums[end] - sums[end - length]) / length : null;
+  });
+}
+
 /** Case 50: one-bar change of the simple moving average. */
 export function maSlope(close, length) {
   const avg = sma(close, length);

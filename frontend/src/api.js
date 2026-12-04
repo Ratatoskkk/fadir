@@ -166,6 +166,8 @@ export const api = {
     if (range === "W") for (const week of weeks) params.append("week", week);
     return request(`/api/market/chart?${params}`);
   },
+  /** Daily closes from about 200 trading days before `since` (YYYY-MM-DD) to today. */
+  marketDaily: (symbol, since) => request(`/api/market/daily?${new URLSearchParams({ symbol, since })}`),
   marketProfile: (symbol) => request(`/api/market/profile?symbol=${encodeURIComponent(symbol)}`),
   taxJurisdictions: () => request("/api/tax/jurisdictions"),
   taxEstimateFor: (jurisdiction, year) =>

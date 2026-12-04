@@ -303,7 +303,7 @@ function marketChart(symbol, range) {
     const swing = Math.abs(price - open) + open * step * rand();
     // Indices trade no shares of their own; everything else gets a noisy volume.
     const volume = symbol.startsWith("^") ? 0 : Math.round(20000 + rand() * 180000 * (1 + Math.abs(price - open) / (open * step)));
-    bars.push({ at: new Date(at).toISOString(), open, high: Math.max(open, price) + swing * 0.4, low: Math.min(open, price) - swing * 0.4, close: price, volume, extended: extendedOf(at) });
+    bars.push({ at: new Date(at).toISOString(), day: new Date(at).toISOString().slice(0, 10), open, high: Math.max(open, price) + swing * 0.4, low: Math.min(open, price) - swing * 0.4, close: price, volume, extended: extendedOf(at) });
   }
   const last = bars[bars.length - 1];
   last.close *= 1 + (Math.random() - 0.5) * 0.004;
@@ -357,7 +357,7 @@ function marketWeeks(symbol, weeks) {
       const open = price;
       price *= 1 + (rand() - 0.49) * 0.008;
       const i = bars.length;
-      bars.push({ at: new Date(at).toISOString(), open, high: Math.max(open, price) * 1.002, low: Math.min(open, price) * 0.998, close: price });
+      bars.push({ at: new Date(at).toISOString(), day: new Date(at).toISOString().slice(0, 10), open, high: Math.max(open, price) * 1.002, low: Math.min(open, price) * 0.998, close: price });
       if (!wanted.has(monday)) continue;
       const seg = segments[segments.length - 1];
       if (seg && seg[1] === i) seg[1] = i + 1;
@@ -525,6 +525,13 @@ async function handle(req, res) {
       return body ? send(res, 200, body) : send(res, 404, { detail: `no ${symbol} trading in the selected weeks` });
     }
     return send(res, 200, marketChart(symbol, range));
+  }
+  if (path === "/api/market/daily") {
+    // The 1Y walk's daily bars, lead-in included: enough for a 200-day average there.
+    const symbol = (url.searchParams.get("symbol") || "").toUpperCase();
+    if (symbol === "NOPE") return send(res, 404, { detail: "no price data for NOPE" });
+    const { bars } = marketChart(symbol, "1Y");
+    return send(res, 200, { symbol, days: bars.map((b) => b.day), closes: bars.map((b) => b.close) });
   }
   if (path === "/api/market/profile") {
     const symbol = (url.searchParams.get("symbol") || "").toUpperCase();

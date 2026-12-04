@@ -64,6 +64,14 @@ PREV_CLOSE_TTL_SECONDS = 300
 #: 25-bar ADX. A 24-hour market would otherwise ship months of hourly bars nobody sees.
 MAX_WARMUP = 300
 
+#: Daily closes for the moving average: the longest length offered is 200 trading days,
+#: about 290 calendar days; the fetch starts this far before the shown window, at the
+#: start of that month, so every request in a month shares one cached series.
+DAILY_LEAD_DAYS = 320
+DAILY_TTL_SECONDS = 300
+#: The furthest back a daily series may start: the 5Y range and old week selections.
+MAX_DAILY_YEARS = 30
+
 #: A typed From–To range can span a whole year; consecutive weeks are one segment.
 MAX_WEEKS = 53
 WEEK_PATTERN = re.compile(r"(\d{4})-W(\d{2})")
@@ -358,6 +366,28 @@ def _daily_closes(symbol: str) -> Mapping[date, float]:
         return _through_cache((symbol, "prev-close"), PREV_CLOSE_TTL_SECONDS, build)
     except ChartUnavailable:
         return MappingProxyType({})
+
+
+def daily_history(symbol: str, since: date, today: date) -> list[tuple[date, float]]:
+    """Each trading day's close, by the exchange's local date, from about 200 trading days
+    before `since` to today. A moving average of N days reads these whatever bars the
+    chart shows. Raises ChartUnavailable when Yahoo has none.
+    """
+    lead = since - timedelta(days=DAILY_LEAD_DAYS)
+    start = lead.replace(day=1)
+
+    def build():
+        series = yf_client.fetch_bars(symbol, "1d", start=start, end=today + timedelta(days=1))
+        if series is None:
+            return None
+        # One close per local date; a repeated date (Yahoo's live bar beside the day's
+        # bar) keeps the newer one.
+        closes: dict[date, float] = {}
+        for bar in follow_quote(series):
+            closes[bar.at.date()] = bar.close
+        return tuple(sorted(closes.items()))
+
+    return list(_through_cache((symbol, f"D:{start.isoformat()}"), DAILY_TTL_SECONDS, build))
 
 
 def previous_close(symbol: str, series: yf_client.BarSeries, lead: int) -> tuple[float, date] | None:

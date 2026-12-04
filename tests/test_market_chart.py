@@ -586,3 +586,55 @@ def test_profile_route(client, fake_yahoo):  # noqa: F811
     assert client.get("/api/market/profile", params={"symbol": "bad symbol!"}).status_code == 422
     fake_yahoo.info = {}
     assert client.get("/api/market/profile", params={"symbol": "ZZZZ"}).status_code == 404
+
+
+def test_each_bar_carries_its_local_trading_day(client, monkeypatch):  # noqa: F811
+    """An after-hours bar at 19:00 in New York is already the next day in UTC."""
+    bars = _bars(datetime(2026, 11, 13, 19, 0, tzinfo=NY), 2, timedelta(minutes=5))
+    monkeypatch.setattr(yf_client, "fetch_bars", lambda *a, **k: _series(bars))
+    body = client.get("/api/market/chart", params={"symbol": "AAPL", "range": "1D"}).json()
+    assert body["bars"][0]["at"].startswith("2026-11-14T00:00:00")
+    assert body["bars"][0]["day"] == "2026-11-13"
+
+
+def test_daily_history_reaches_200_sessions_before_the_window_and_is_cached(monkeypatch):
+    calls = []
+
+    def fetch(symbol, interval, period=None, *, start=None, end=None, prepost=False):
+        calls.append((interval, start, end))
+        days = _bars(datetime(2025, 1, 1, tzinfo=NY), 3, timedelta(days=1))
+        return _series(days)
+
+    monkeypatch.setattr(yf_client, "fetch_bars", fetch)
+    rows = market_chart.daily_history("AAPL", date(2026, 11, 20), date(2026, 12, 4))
+    assert rows == [(date(2025, 1, 1), 10.5), (date(2025, 1, 2), 11.5), (date(2025, 1, 3), 12.5)]
+    # 320 days before 2026-11-20 is 2026-01-04; the fetch starts on that month's first day.
+    assert calls == [("1d", date(2026, 1, 1), date(2026, 12, 5))]
+    market_chart.daily_history("AAPL", date(2026, 11, 25), date(2026, 12, 4))
+    assert len(calls) == 1  # same month: the cached series
+
+
+def test_daily_history_keeps_one_close_per_day(monkeypatch):
+    day = datetime(2026, 12, 3, tzinfo=NY)
+    bars = [yf_client.Bar(at=day, open=1, high=1, low=1, close=1.0), yf_client.Bar(at=day + timedelta(hours=10), open=2, high=2, low=2, close=2.0)]
+    monkeypatch.setattr(yf_client, "fetch_bars", lambda *a, **k: _series(bars))
+    assert market_chart.daily_history("AAPL", date(2026, 12, 1), date(2026, 12, 4)) == [(date(2026, 12, 3), 2.0)]
+
+
+def test_daily_route_returns_days_and_closes(client, monkeypatch):  # noqa: F811
+    bars = _bars(datetime(2026, 11, 2, tzinfo=NY), 3, timedelta(days=1))
+    monkeypatch.setattr(yf_client, "fetch_bars", lambda *a, **k: _series(bars))
+    today = date.today().isoformat()
+    body = client.get("/api/market/daily", params={"symbol": "aapl", "since": today}).json()
+    assert body == {"symbol": "AAPL", "days": ["2026-11-02", "2026-11-03", "2026-11-04"], "closes": [10.5, 11.5, 12.5]}
+
+
+def test_daily_route_rejects_bad_input_and_404s_without_data(client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(yf_client, "fetch_bars", lambda *a, **k: None)
+    today = date.today()
+    assert client.get("/api/market/daily", params={"symbol": "AAPL", "since": today.isoformat()}).status_code == 404
+    assert client.get("/api/market/daily", params={"symbol": "A B", "since": today.isoformat()}).status_code == 422
+    assert client.get("/api/market/daily", params={"symbol": "AAPL", "since": "nope"}).status_code == 422
+    future = (today + timedelta(days=10)).isoformat()
+    assert client.get("/api/market/daily", params={"symbol": "AAPL", "since": future}).status_code == 422
+    assert client.get("/api/market/daily", params={"symbol": "AAPL", "since": "1900-01-01"}).status_code == 422

@@ -363,6 +363,8 @@ class IntradayOut(BaseModel):
 
 class MarketBarOut(BaseModel):
     at: datetime
+    #: The exchange's local trading day the bar belongs to (a weekly bar: its first day).
+    day: date
     open: float
     high: float
     low: float
@@ -396,6 +398,14 @@ class MarketChartOut(BaseModel):
     #: The local date of that session.
     previous_close_date: date | None = None
     bars: list[MarketBarOut]
+
+
+class MarketDailyOut(BaseModel):
+    """Daily closes by the exchange's local date, oldest first, for day-based averages."""
+
+    symbol: str
+    days: list[date]
+    closes: list[float]
 
 
 class MarketProfileOut(BaseModel):

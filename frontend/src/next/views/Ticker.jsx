@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
 import { api } from "../../api.js";
 import { arrow, compact, dateTimeStamp, duration, figure, fullDate, hourMinute, money, monthYear, pct, quote, ratioPct, shortDate, signedCompact, signedMoney, signedQuote, toneOf, withSign } from "../../format.js";
 import PriceChart from "../chart/PriceChart.jsx";
-import { FILTERS, filterState, sma, volumeSplit } from "../chart/indicators.js";
+import { FILTERS, dailyAverage, filterState, sma, volumeSplit } from "../chart/indicators.js";
 import CompanyInfo from "../components/CompanyInfo.jsx";
 import TickerSearch from "../components/TickerSearch.jsx";
 import { WeekPicker } from "../components/WeekPicker.jsx";
@@ -133,6 +133,26 @@ function useChart(symbol, range, weeks, pollSeconds, tick) {
     loading: !fresh,
     reload: () => { setState({ key: null, data: null, error: null }); load(); },
   };
+}
+
+/**
+ * The symbol's daily closes from about 200 trading days before `since` (the first shown
+ * day), for the moving average; fetched only while `enabled`. A stale answer is dropped.
+ */
+function useDaily(symbol, since, enabled) {
+  const key = enabled && symbol && since ? `${symbol}|${since}` : null;
+  const [state, setState] = useState({ key: null, data: null, error: null });
+  useEffect(() => {
+    if (!key) return undefined;
+    let current = true;
+    api.marketDaily(symbol, since).then(
+      (data) => { if (current) setState({ key, data, error: null }); },
+      (error) => { if (current) setState({ key, data: null, error }); },
+    );
+    return () => { current = false; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fresh = state.key === key;
+  return { daily: fresh ? state.data : null, error: fresh ? state.error : null };
 }
 
 /** The close of the newest regular bar before index `end`; after-hours bars move after the
@@ -316,14 +336,27 @@ export default function Ticker({ dash }) {
     ? { close: cmpData.bars.map((b) => b.close), high: cmpData.bars.map((b) => b.high), low: cmpData.bars.map((b) => b.low) }
     : null), [cmpData]);
 
-  // The simple moving average of the close, over every bar so it is true from the first
-  // shown one, drawn on the price. A price line has no place on a chart of % changes.
+  // The N-day moving average: the mean of the last N daily closes, the same line on every
+  // range (see dailyAverage). A daily chart's own bars stand in for the daily series on
+  // their days, so today's average moves with the live price as the line does. A price
+  // line has no place on a chart of % changes.
+  const { daily, error: dailyError } = useDaily(symbol, data?.bars?.[data.warmup]?.day ?? null, maOn && !comparing);
   const ma = useMemo(() => {
     if (!maOn || comparing || !series) return null;
-    const full = sma(series.all.close, maPeriod);
+    const name = `${t("ticker.ma")} ${maPeriod}`;
+    if (!daily) return { name, values: null, drawn: false, failed: Boolean(dailyError) };
+    let { days, closes } = daily;
+    if (data.interval === "1d") {
+      const merged = new Map(days.map((d, i) => [d, closes[i]]));
+      for (const b of data.bars) if (b.day && !b.extended) merged.set(b.day, b.close);
+      const sorted = [...merged.keys()].sort();
+      days = sorted;
+      closes = sorted.map((d) => merged.get(d));
+    }
+    const full = dailyAverage(data.bars, data.interval, days, closes, maPeriod);
     const values = view.mainAt.map((at) => full[series.idx[at]]);
-    return { name: `${t("ticker.ma")} ${maPeriod}`, values, drawn: values.some((v) => v != null) };
-  }, [maOn, maPeriod, comparing, series, view, t]);
+    return { name, values, drawn: values.some((v) => v != null), failed: false };
+  }, [maOn, maPeriod, comparing, series, view, daily, dailyError, data, t]);
   // Too few bars for the length picked: nothing to draw, so nothing to read either.
   const maShown = ma?.drawn ? ma : null;
 
@@ -811,7 +844,7 @@ export default function Ticker({ dash }) {
                 </select>
                 <Icon name="down" size={12} />
               </span>
-              {ma && !ma.drawn && <span className="ma-short">{t("ticker.maShort")}</span>}
+              {ma && !ma.drawn && (ma.values || ma.failed) && <span className="ma-short">{t(ma.failed ? "ticker.maFailed" : "ticker.maShort")}</span>}
             </span>
           )}
           {showVolume && (
